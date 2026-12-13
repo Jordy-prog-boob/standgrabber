@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "standgrabber",
+  "version": "${version}",
+  "name": "Stand Grabber",
+  "description": "Nimmt Elytren und Drachenköpfe automatisch von Rüstungsständern, auch durch Wände. Mit Taste ein/aus.",
+  "authors": ["you"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["de.standgrabber.StandGrabberClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
