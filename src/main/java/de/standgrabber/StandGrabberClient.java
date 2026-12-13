@@ -48,11 +48,15 @@ public class StandGrabberClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(StandGrabberClient::onTick);
     }
 
-        private static boolean isTarget(ItemStack s) {
+           private static boolean isTarget(ItemStack s) {
         if (s.isEmpty()) return false;
         if (s.is(Items.ELYTRA)) return true;
         String id = BuiltInRegistries.ITEM.getKey(s.getItem()).getPath();
-        return id.endsWith("_head") || id.endsWith("_skull");
+        if (id.endsWith("_head") || id.endsWith("_skull")) return true;
+        return id.startsWith("netherite_") && (id.endsWith("_helmet")
+                || id.endsWith("_chestplate") || id.endsWith("_leggings")
+                || id.endsWith("_boots"));
+    }
     
     }
 
@@ -126,9 +130,11 @@ public class StandGrabberClient implements ClientModInitializer {
             double d = stand.getBoundingBox().distanceToSqr(eye);
             if (d > reach * reach || d >= bestDist) continue;
 
-            EquipmentSlot slot = null;
-            if (isTarget(stand.getItemBySlot(EquipmentSlot.CHEST))) slot = EquipmentSlot.CHEST;
-            else if (isTarget(stand.getItemBySlot(EquipmentSlot.HEAD))) slot = EquipmentSlot.HEAD;
+                        EquipmentSlot slot = null;
+            for (EquipmentSlot s : new EquipmentSlot[]{EquipmentSlot.CHEST,
+                    EquipmentSlot.HEAD, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+                if (isTarget(stand.getItemBySlot(s))) { slot = s; break; }
+            }
             if (slot == null) continue;
 
             best = stand;
@@ -139,8 +145,12 @@ public class StandGrabberClient implements ClientModInitializer {
         if (best == null) return;
 
         boolean small = best.getBbHeight() < 1.5;
-        double dTarget = bestSlot == EquipmentSlot.CHEST ? (small ? 1.5 : 1.2) : (small ? 1.95 : 1.7);
-        double y = small ? dTarget / 2.0 : dTarget;
+                double dTarget = switch (bestSlot) {
+            case CHEST -> small ? 1.5 : 1.2;
+            case LEGS -> small ? 1.0 : 0.6;
+            case FEET -> small ? 0.5 : 0.3;
+            default -> small ? 1.95 : 1.7;
+        };
 
         Vec3 hit = best.position().add(0.0, y, 0.0);
         gm.interact(p, best, new EntityHitResult(best, hit), InteractionHand.MAIN_HAND);
