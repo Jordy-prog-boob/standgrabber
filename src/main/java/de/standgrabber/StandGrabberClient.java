@@ -1,5 +1,6 @@
 package de.standgrabber;
 
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -72,7 +73,9 @@ public class StandGrabberClient implements ClientModInitializer {
         }
 
         if (!enabled || mc.player == null || mc.level == null || mc.gameMode == null) return;
-        if (mc.gui.screen() != null) return;
+        var screen = mc.gui.screen();
+        boolean inventoryOpen = screen instanceof InventoryScreen;
+        if (screen != null && !inventoryOpen) return;
 
         LocalPlayer p = mc.player;
         if (p.isSpectator()) return;
@@ -81,7 +84,7 @@ public class StandGrabberClient implements ClientModInitializer {
         // 1) Genommenes Item aus der Hand ins Inventar verschieben, damit die Hand frei wird.
         ItemStack hand = p.getMainHandItem();
         if (!hand.isEmpty()) {
-            if (tick <= pendingStashUntil && isTarget(hand)) {
+                        if (inventoryOpen && isTarget(hand)) {
                 int free = findFreeSlot(p);
                 if (free != -1) {
                     int selected = p.getInventory().getSelectedSlot();
@@ -93,6 +96,7 @@ public class StandGrabberClient implements ClientModInitializer {
             return;
         }
 
+                if (inventoryOpen) return;
         if (tick - lastActionTick < 3) return;
 
         if (findFreeSlot(p) == -1) {
