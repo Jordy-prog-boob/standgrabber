@@ -47,8 +47,12 @@ public class StandGrabberClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(StandGrabberClient::onTick);
     }
 
-    private static boolean isTarget(ItemStack s) {
-        return s.is(Items.ELYTRA) || s.is(Items.DRAGON_HEAD);
+        private static boolean isTarget(ItemStack s) {
+        if (s.isEmpty()) return false;
+        if (s.is(Items.ELYTRA)) return true;
+        String id = BuiltInRegistries.ITEM.getKey(s.getItem()).getPath();
+        return id.endsWith("_head") || id.endsWith("_skull");
+    
     }
 
     private static boolean isArmorStand(LivingEntity e) {
