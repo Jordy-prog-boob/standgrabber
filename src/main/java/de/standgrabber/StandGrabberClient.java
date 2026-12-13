@@ -8,10 +8,10 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.inventory.ContainerInput;
@@ -20,18 +20,11 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Nimmt automatisch Elytren (Brust) und Drachenköpfe (Kopf) von Rüstungsständern.
- * Taste K schaltet die Mod an/aus (in den Steuerungseinstellungen änderbar).
- * Es wird keine Sichtlinie geprüft, also funktioniert es auch durch Wände.
- * Die Reichweite bleibt die normale Interaktionsreichweite des Spiels.
- */
 public class StandGrabberClient implements ClientModInitializer {
 
     private static KeyMapping toggleKey;
@@ -48,7 +41,7 @@ public class StandGrabberClient implements ClientModInitializer {
         KeyMapping.Category category = KeyMapping.Category.register(
                 Identifier.fromNamespaceAndPath("standgrabber", "main"));
         toggleKey = new KeyMapping("key.standgrabber.toggle",
-                InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, category);
+                InputConstants.Type.KEYBOARD, InputConstants.KEY_K, category);
         KeyMappingHelper.registerKeyMapping(toggleKey);
 
         ClientTickEvents.END_CLIENT_TICK.register(StandGrabberClient::onTick);
@@ -58,6 +51,10 @@ public class StandGrabberClient implements ClientModInitializer {
         return s.is(Items.ELYTRA) || s.is(Items.DRAGON_HEAD);
     }
 
+    private static boolean isArmorStand(LivingEntity e) {
+        return BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().equals("armor_stand");
+    }
+
     private static void onTick(Minecraft mc) {
         tick++;
 
@@ -65,19 +62,19 @@ public class StandGrabberClient implements ClientModInitializer {
             enabled = !enabled;
             warnedFull = false;
             if (mc.player != null) {
-                mc.player.displayClientMessage(Component.literal(
-                        enabled ? "Stand Grabber: AN" : "Stand Grabber: AUS"), true);
+                mc.player.sendOverlayMessage(Component.literal(
+                        enabled ? "Stand Grabber: AN" : "Stand Grabber: AUS"));
             }
         }
 
         if (!enabled || mc.player == null || mc.level == null || mc.gameMode == null) return;
-        if (mc.screen != null) return;
+        if (mc.gui.screen() != null) return;
 
         LocalPlayer p = mc.player;
         if (p.isSpectator()) return;
         MultiPlayerGameMode gm = mc.gameMode;
 
-        // 1) Gerade genommenes Item aus der Hand ins Inventar verschieben, damit die Hand frei wird.
+        // 1) Genommenes Item aus der Hand ins Inventar verschieben, damit die Hand frei wird.
         ItemStack hand = p.getMainHandItem();
         if (!hand.isEmpty()) {
             if (tick <= pendingStashUntil && isTarget(hand)) {
@@ -94,21 +91,21 @@ public class StandGrabberClient implements ClientModInitializer {
 
         if (tick - lastActionTick < 3) return;
 
-        // 2) Nächsten Rüstungsständer mit Elytra / Drachenkopf suchen (ohne Sichtlinienprüfung).
         if (findFreeSlot(p) == -1) {
             if (!warnedFull) {
-                p.displayClientMessage(Component.literal("Stand Grabber: Inventar voll"), true);
+                p.sendOverlayMessage(Component.literal("Stand Grabber: Inventar voll"));
                 warnedFull = true;
             }
             return;
         }
         warnedFull = false;
 
-        double reach = p.entityInteractionRange() + 1.0 - 0.15; // Server erlaubt Reichweite + 1.0
+        // 2) Naechsten Ruestungsstaender mit Elytra / Drachenkopf suchen (keine Sichtlinienpruefung).
+        double reach = p.entityInteractionRange() + 3.0 - 0.2; // Server erlaubt Reichweite + 3.0
         Vec3 eye = p.getEyePosition();
         AABB area = p.getBoundingBox().inflate(reach + 1.0);
         List<LivingEntity> stands = mc.level.getEntitiesOfClass(LivingEntity.class, area,
-                e -> e.getType() == EntityType.ARMOR_STAND);
+                StandGrabberClient::isArmorStand);
 
         LivingEntity best = null;
         double bestDist = Double.MAX_VALUE;
@@ -133,13 +130,12 @@ public class StandGrabberClient implements ClientModInitializer {
 
         if (best == null) return;
 
-        // Y-Position des "Klicks" so wählen, dass der Rüstungsständer den richtigen Slot nimmt.
         boolean small = best.getBbHeight() < 1.5;
         double dTarget = bestSlot == EquipmentSlot.CHEST ? (small ? 1.5 : 1.2) : (small ? 1.95 : 1.7);
         double y = small ? dTarget / 2.0 : dTarget;
 
         Vec3 hit = best.position().add(0.0, y, 0.0);
-        gm.interactAt(p, best, new EntityHitResult(best, hit), InteractionHand.MAIN_HAND);
+        gm.interact(p, best, new EntityHitResult(best, hit), InteractionHand.MAIN_HAND);
 
         lastTried.put(best.getId(), tick);
         if (lastTried.size() > 200) lastTried.clear();
@@ -147,7 +143,6 @@ public class StandGrabberClient implements ClientModInitializer {
         pendingStashUntil = tick + 10;
     }
 
-    /** Freier Slot im Haupt-Inventar (Menü-Slots 9-35). */
     private static int findFreeSlot(LocalPlayer p) {
         for (int i = 9; i <= 35; i++) {
             if (p.getInventory().getItem(i).isEmpty()) return i;
