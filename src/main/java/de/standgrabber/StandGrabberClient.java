@@ -1,12 +1,12 @@
 package de.standgrabber;
 
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -33,7 +33,6 @@ public class StandGrabberClient implements ClientModInitializer {
 
     private static int tick = 0;
     private static int lastActionTick = -100;
-    private static int pendingStashUntil = -1;
     private static boolean warnedFull = false;
     private static final Map<Integer, Integer> lastTried = new HashMap<>();
 
@@ -48,7 +47,7 @@ public class StandGrabberClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(StandGrabberClient::onTick);
     }
 
-           private static boolean isTarget(ItemStack s) {
+    private static boolean isTarget(ItemStack s) {
         if (s.isEmpty()) return false;
         if (s.is(Items.ELYTRA)) return true;
         String id = BuiltInRegistries.ITEM.getKey(s.getItem()).getPath();
@@ -56,8 +55,6 @@ public class StandGrabberClient implements ClientModInitializer {
         return id.startsWith("netherite_") && (id.endsWith("_helmet")
                 || id.endsWith("_chestplate") || id.endsWith("_leggings")
                 || id.endsWith("_boots"));
-    }
-    
     }
 
     private static boolean isArmorStand(LivingEntity e) {
@@ -77,6 +74,7 @@ public class StandGrabberClient implements ClientModInitializer {
         }
 
         if (!enabled || mc.player == null || mc.level == null || mc.gameMode == null) return;
+
         var screen = mc.gui.screen();
         boolean inventoryOpen = screen instanceof InventoryScreen;
         if (screen != null && !inventoryOpen) return;
@@ -85,22 +83,30 @@ public class StandGrabberClient implements ClientModInitializer {
         if (p.isSpectator()) return;
         MultiPlayerGameMode gm = mc.gameMode;
 
-        // 1) Genommenes Item aus der Hand ins Inventar verschieben, damit die Hand frei wird.
-        ItemStack hand = p.getMainHandItem();
-        if (!hand.isEmpty()) {
-                        if (inventoryOpen && isTarget(hand)) {
-                int free = findFreeSlot(p);
-                if (free != -1) {
-                    int selected = p.getInventory().getSelectedSlot();
-                    gm.handleContainerInput(p.inventoryMenu.containerId, free, selected,
+        ItemStack mainHand = p.getMainHandItem();
+        ItemStack offHand = p.getOffhandItem();
+
+        // 1) Genommene Items nur ins Inventar packen, wenn das Inventar offen ist.
+        if (inventoryOpen) {
+            int free = findFreeSlot(p);
+            if (free != -1) {
+                if (isTarget(mainHand)) {
+                    gm.handleContainerInput(p.inventoryMenu.containerId, free,
+                            p.getInventory().getSelectedSlot(), ContainerInput.SWAP, p);
+                } else if (isTarget(offHand)) {
+                    gm.handleContainerInput(p.inventoryMenu.containerId, free, 40,
                             ContainerInput.SWAP, p);
-                    pendingStashUntil = -1;
                 }
             }
             return;
         }
 
-                if (inventoryOpen) return;
+        // 2) Eine freie Hand waehlen: erst Haupthand, dann Nebenhand.
+        InteractionHand useHand;
+        if (mainHand.isEmpty()) useHand = InteractionHand.MAIN_HAND;
+        else if (offHand.isEmpty()) useHand = InteractionHand.OFF_HAND;
+        else return;
+
         if (tick - lastActionTick < 3) return;
 
         if (findFreeSlot(p) == -1) {
@@ -112,8 +118,8 @@ public class StandGrabberClient implements ClientModInitializer {
         }
         warnedFull = false;
 
-        // 2) Naechsten Ruestungsstaender mit Elytra / Drachenkopf suchen (keine Sichtlinienpruefung).
-        double reach = p.entityInteractionRange() + 3.0 - 0.2; // Server erlaubt Reichweite + 3.0
+        // 3) Naechsten Ruestungsstaender mit passendem Item suchen (keine Sichtlinienpruefung).
+        double reach = p.entityInteractionRange() + 3.0 - 0.2;
         Vec3 eye = p.getEyePosition();
         AABB area = p.getBoundingBox().inflate(reach + 1.0);
         List<LivingEntity> stands = mc.level.getEntitiesOfClass(LivingEntity.class, area,
@@ -130,10 +136,13 @@ public class StandGrabberClient implements ClientModInitializer {
             double d = stand.getBoundingBox().distanceToSqr(eye);
             if (d > reach * reach || d >= bestDist) continue;
 
-                        EquipmentSlot slot = null;
+            EquipmentSlot slot = null;
             for (EquipmentSlot s : new EquipmentSlot[]{EquipmentSlot.CHEST,
                     EquipmentSlot.HEAD, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-                if (isTarget(stand.getItemBySlot(s))) { slot = s; break; }
+                if (isTarget(stand.getItemBySlot(s))) {
+                    slot = s;
+                    break;
+                }
             }
             if (slot == null) continue;
 
@@ -145,20 +154,20 @@ public class StandGrabberClient implements ClientModInitializer {
         if (best == null) return;
 
         boolean small = best.getBbHeight() < 1.5;
-                double dTarget = switch (bestSlot) {
+        double dTarget = switch (bestSlot) {
             case CHEST -> small ? 1.5 : 1.2;
             case LEGS -> small ? 1.0 : 0.6;
             case FEET -> small ? 0.5 : 0.3;
             default -> small ? 1.95 : 1.7;
         };
+        double y = small ? dTarget / 2.0 : dTarget;
 
         Vec3 hit = best.position().add(0.0, y, 0.0);
-        gm.interact(p, best, new EntityHitResult(best, hit), InteractionHand.MAIN_HAND);
+        gm.interact(p, best, new EntityHitResult(best, hit), useHand);
 
         lastTried.put(best.getId(), tick);
         if (lastTried.size() > 200) lastTried.clear();
         lastActionTick = tick;
-        pendingStashUntil = tick + 10;
     }
 
     private static int findFreeSlot(LocalPlayer p) {
